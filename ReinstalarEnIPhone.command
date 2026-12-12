@@ -64,11 +64,24 @@ fi
 
 echo "🔨 Compilando y firmando (renueva el permiso de 7 días)…"
 LOG_COMPILACION="$DATOS/compilacion_iphone.log"
+# Los 7 días cuentan desde que Apple crea el perfil de firma, no desde la instalación: si Xcode
+# reutiliza el que tiene guardado, reinstalar no alarga nada. Se aparta el de la app para que pida
+# uno nuevo (hace falta la cuenta puesta en Xcode) y, si la compilación falla, se devuelve.
+PERFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+APARTADOS="$(mktemp -d)"
+if [ -d "$PERFILES" ]; then
+  for f in "$PERFILES"/*.mobileprovision; do
+    [ -f "$f" ] || continue
+    security cms -D -i "$f" 2>/dev/null | grep -q "<string>[A-Z0-9]*\.es\.mezquitapdf\.app</string>" && mv "$f" "$APARTADOS/"
+  done
+fi
+devolver_perfiles() { for f in "$APARTADOS"/*.mobileprovision; do [ -f "$f" ] && mv "$f" "$PERFILES/"; done; return 0; }
 # npm ci si faltan dependencias o han cambiado (p. ej., el plugin del escáner, plugins/escaner-documentos)
 { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --silent; } && npm run build --silent >/dev/null && npx cap sync ios >/dev/null \
   && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
        -destination "id=$UDID" -derivedDataPath ios/App/build_dispositivo \
        -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet >"$LOG_COMPILACION" 2>&1 || {
+  devolver_perfiles
   echo "❌ Falló la compilación (detalles en $LOG_COMPILACION)."
   if grep -q "No Accounts" "$LOG_COMPILACION"; then  # pasa de vez en cuando: Xcode olvida la cuenta
     echo "   Xcode ha perdido tu cuenta de Apple: abre Xcode → Ajustes → Cuentas y vuelve a entrar."
@@ -79,11 +92,25 @@ LOG_COMPILACION="$DATOS/compilacion_iphone.log"
   terminar 1
 }
 
+rm -rf "$APARTADOS"  # ya hay perfil nuevo: los viejos sobran
+
+APP=ios/App/build_dispositivo/Build/Products/Debug-iphoneos/App.app
+# Hasta cuándo vale de verdad, leído del perfil con el que se ha firmado
+HASTA="$(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | /usr/bin/python3 -c '
+import plistlib, sys
+from datetime import timezone
+try:
+    fin = plistlib.loads(sys.stdin.buffer.read())["ExpirationDate"]  # en UTC, sin zona
+    print(fin.replace(tzinfo=timezone.utc).astimezone().strftime("%d-%m a las %H:%M"))
+except Exception:
+    pass' 2>/dev/null)"
+[ -n "$HASTA" ] && PLAZO="hasta el $HASTA" || PLAZO="7 días más"
+
 echo "📲 Instalando en el iPhone…"
-if xcrun devicectl device install app --device "$UDID" ios/App/build_dispositivo/Build/Products/Debug-iphoneos/App.app >/dev/null 2>&1; then
+if xcrun devicectl device install app --device "$UDID" "$APP" >/dev/null 2>&1; then
   date +%s > "$MARCA"
-  echo "✅ Listo: Mezquita PDF está instalada y funcionará 7 días más."
-  [ $AUTO -eq 1 ] && avisar "Mezquita PDF" "App del iPhone renovada: funcionará 7 días más ✅"
+  echo "✅ Listo: Mezquita PDF está instalada y funcionará $PLAZO."
+  [ $AUTO -eq 1 ] && avisar "Mezquita PDF" "App del iPhone renovada: funcionará $PLAZO ✅"
   terminar 0
 else
   echo "❌ No se pudo instalar (¿iPhone bloqueado o fuera del Wi-Fi?)."
