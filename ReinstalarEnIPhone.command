@@ -34,7 +34,7 @@ fi
 echo "$(date '+%F %T') · 📱 Buscando el iPhone (mismo Wi-Fi y desbloqueado, o por cable)…"
 TMP="$(mktemp)"
 xcrun devicectl list devices --json-output "$TMP" >/dev/null 2>&1 || true
-UDID="$(/usr/bin/python3 - "$TMP" <<'PY'
+IPHONE="$(/usr/bin/python3 - "$TMP" <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -45,11 +45,12 @@ for x in d.get("result", {}).get("devices", []):
     # Xcode 27 ya no marca los dispositivos reales como «physical»: basta con que no sea un simulador.
     # Solo el iPhone: un iPad también es «iOS» y puede salir antes en la lista.
     if hw.get("reality") != "simulated" and hw.get("deviceType") == "iPhone" and c.get("pairingState") == "paired":
-        print(hw.get("udid", "")); break
+        print(hw.get("udid", ""), c.get("tunnelState", "")); break
 PY
 )"
 rm -f "$TMP"
-if [ -z "$UDID" ]; then
+UDID="${IPHONE%% *}"; TUNEL="${IPHONE#* }"
+if [ -z "$UDID" ] || [ "$TUNEL" == "unavailable" ]; then
   echo "❌ No encuentro el iPhone."
   avisar "Mezquita PDF" "No encuentro tu iPhone para renovar la app. Desbloquéalo en el mismo Wi-Fi y abre ReinstalarEnIPhone.command"
   terminar 1
@@ -66,8 +67,8 @@ LOG_COMPILACION="$DATOS/compilacion_iphone.log"
 # npm ci si faltan dependencias o han cambiado (p. ej., el plugin del escáner, plugins/escaner-documentos)
 { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --silent; } && npm run build --silent >/dev/null && npx cap sync ios >/dev/null \
   && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
-       -destination "generic/platform=iOS" -derivedDataPath ios/App/build_dispositivo \
-       -allowProvisioningUpdates -quiet >"$LOG_COMPILACION" 2>&1 || {
+       -destination "id=$UDID" -derivedDataPath ios/App/build_dispositivo \
+       -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet >"$LOG_COMPILACION" 2>&1 || {
   echo "❌ Falló la compilación (detalles en $LOG_COMPILACION)."
   if grep -q "No Accounts" "$LOG_COMPILACION"; then  # pasa de vez en cuando: Xcode olvida la cuenta
     echo "   Xcode ha perdido tu cuenta de Apple: abre Xcode → Ajustes → Cuentas y vuelve a entrar."
