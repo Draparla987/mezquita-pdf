@@ -19,6 +19,26 @@ function esIosSinInstalar(): boolean {
   return ios && nav.standalone === false;
 }
 
+// El escáner (con pdf-lib) se carga en segundo plano para que el botón responda al momento:
+// en el navegador, el selector de fotos tiene que abrirse en el mismo toque.
+let escaneo: typeof import('./escaneo') | null = null;
+const cargarEscaneo = () => import('./escaneo').then((m) => (escaneo = m));
+
+function escanearDocumento(ancla: HTMLElement): void {
+  const opciones: import('./escaneo').OpcionesEscaneo = {
+    titulo: 'Documento escaneado',
+    textoBoton: 'Crear PDF',
+    iconoBoton: 'pdf',
+    pedirNombre: true,
+    alTerminar: (r) => {
+      // Lo abre main.ts, como el resultado de «Combinar» (y queda en Recientes).
+      document.dispatchEvent(new CustomEvent<File>('mezquita:abrir-archivo', { detail: new File([r.pdf as BlobPart], r.nombre, { type: 'application/pdf' }) }));
+    },
+  };
+  if (escaneo) escaneo.menuEscanear(ancla, opciones);
+  else void cargarEscaneo().then((m) => m.menuEscanear(ancla, opciones));
+}
+
 export function crearBienvenida(acciones: AccionesBienvenida): HTMLElement {
   const friso = el('div.friso-contenedor', { 'aria-hidden': 'true' });
   const pintarFriso = () => { friso.innerHTML = frisoSvg(Math.max(320, friso.clientWidth || window.innerWidth)); };
@@ -63,6 +83,7 @@ export function crearBienvenida(acciones: AccionesBienvenida): HTMLElement {
   };
 
   const abrir = el('button.boton.primario.grande', { type: 'button', html: `${icono('carpeta', 22)}<span>Abrir un PDF</span>`, onclick: acciones.abrir });
+  const escanear = el('button.boton.secundario.grande', { type: 'button', html: `${icono('escaner', 22)}<span>Escanear documento</span>`, onclick: (e: Event) => escanearDocumento(e.currentTarget as HTMLElement) });
   const combinar = el('button.boton.secundario.grande', { type: 'button', html: `${icono('combinar', 22)}<span>Combinar PDF</span>`, onclick: () => void import('./combinar').then((m) => m.hojaCombinar()) });
   const firmas = el('button.boton.secundario.grande', { type: 'button', html: `${icono('firma', 22)}<span>Mis firmas</span>`, onclick: () => void elegirFirma('Mis firmas', 'Se guardan solo en este dispositivo. Crea una nueva o borra las que no uses.') });
 
@@ -81,7 +102,7 @@ export function crearBienvenida(acciones: AccionesBienvenida): HTMLElement {
         el('img.logo-grande', { src: './icons/logo-256.png', alt: '', width: '96', height: '96' }),
         el('h1.titulo-bienvenida', {}, NOMBRE_APP),
         el('p.subtitulo-bienvenida', {}, 'Abre, edita, firma y comparte tus documentos PDF'),
-        el('div.acciones-bienvenida', {}, abrir, combinar, firmas),
+        el('div.acciones-bienvenida', {}, abrir, escanear, combinar, firmas),
         el('p.pista-arrastrar', {}, 'o arrastra un archivo PDF a esta ventana'),
         instalar,
       ),
@@ -93,6 +114,7 @@ export function crearBienvenida(acciones: AccionesBienvenida): HTMLElement {
     observador.observe(friso);
     pintarFriso();
   });
+  window.setTimeout(() => void cargarEscaneo().catch(() => undefined), 1200);
   void pintarRecientes();
   (pantalla as HTMLElement & { refrescar?: () => void }).refrescar = () => void pintarRecientes();
   return pantalla;

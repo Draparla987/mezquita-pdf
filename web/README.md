@@ -18,6 +18,7 @@ red posible es el sello de tiempo (TSA), que está desactivado por defecto.
 | PDF con contraseña (se pide al abrir) | Deshacer / rehacer, «Borrar última» | Varias firmas seguidas sin invalidar las anteriores | |
 | Aviso verde/rojo con la comprobación de las firmas del documento | Al guardar: anotaciones aplanadas (por defecto) o editables | Motivo, lugar y sello de tiempo opcional | |
 | **Combinar documentos**: varios PDF o fotos en uno nuevo, ordenados y con las páginas que elijas | | | |
+| **Escanear documentos**: con la cámara o desde Fotos, varias páginas, recorte y enderezado automáticos y texto reconocido (se puede buscar y copiar). Crea un PDF nuevo, añade las páginas al abierto o entra en Combinar | | | |
 
 ## Desarrollo
 
@@ -84,6 +85,7 @@ con un botón **Actualizar**.
 
 ```sh
 npm run prueba:firma      # firma con el MISMO código de la app y valida con pyHanko
+npm run prueba:escaneo    # PDF de los escaneos: tamaño, capa de texto en su sitio, insertar
 npm run build && npm run prueba:interfaz
 ```
 
@@ -92,10 +94,15 @@ npm run build && npm run prueba:interfaz
   anotaciones y una tercera firma, prueba un PDF con flujos XRef y una página girada, y valida
   cada resultado con la verificación propia de la app y con **pyHanko** (entorno virtual de la
   app de escritorio, `../.venv`). Los resultados quedan en `pruebas/salida/`.
+- `prueba:escaneo` convierte dos páginas de `../ejemplos/ejemplo.pdf` en fotos y comprueba que
+  el PDF escaneado tiene el tamaño correcto, que cada palabra reconocida cae sobre la imagen
+  (texto invisible, modo 3), que las páginas se insertan donde toca y que la copia de un
+  documento firmado no arrastra firmas rotas.
 - `prueba:interfaz` (playwright-core) recorre la app en **WebKit** emulando un iPhone 390×844 y
   en el **Chrome** del sistema (escritorio), en claro y en oscuro: abrir, anotar, deshacer,
   firma manuscrita, importar certificado, firma digital con sello visible, descarga, recientes,
-  100 páginas, PDF con contraseña, pellizco con dos dedos y funcionamiento sin conexión.
+  100 páginas, PDF con contraseña, pellizco con dos dedos, escanear desde fotos (girar, ordenar,
+  quitar, crear el PDF y añadir páginas al principio) y funcionamiento sin conexión.
   Necesita `npx playwright-core install webkit` y Google Chrome. Guarda capturas en
   `pruebas/salida/capturas/`.
 
@@ -113,6 +120,7 @@ src/pad-firma.ts         Firma manuscrita dibujada o escrita; «Mis firmas»
 src/firma-digital-ui.ts  Certificados, opciones de firma, contraseña y verificación
 src/compartir.ts         navigator.share / descarga
 src/combinar.ts          Combinar varios PDF o fotos en un documento nuevo (pdf-lib)
+src/escaneo.ts           Escanear: cámara o Fotos, hoja de revisión, reconocimiento de texto
 src/almacen.ts           IndexedDB (recientes, firmas, certificados, ajustes)
 src/tema.ts, iconos.ts   Arco de herradura en SVG e iconos de trazo
 src/estilos.css          Paleta clara/oscura, safe areas, diseño adaptable
@@ -124,6 +132,8 @@ src/pdf/                 Núcleo sin DOM (se usa también en las pruebas de Node
   sello.ts                 apariencia del sello visible
   verificar.ts             comprobación de integridad de las firmas
   geometria.ts             conversión de coordenadas (igual que pdf.js)
+  escaneo-pdf.ts           PDF de los escaneos (imagen + texto invisible) e insertar páginas
+plugins/escaner-documentos/  Plugin nativo de iOS (VisionKit y Vision) para escanear
 scripts/                 Iconos y copia de recursos de pdf.js
 pruebas/                 Pruebas automáticas
 ```
@@ -167,6 +177,15 @@ CocoaPods). Usa exactamente el mismo código web, más:
   temporal y se lo pasa a la web (`src/nativo.ts`).
 - **Compartir y guardar:** menú Compartir de iOS (WhatsApp, Mail, AirDrop, Guardar en
   Archivos) con `@capacitor/share` + `@capacitor/filesystem`.
+- **Escáner de documentos** (`plugins/escaner-documentos`, plugin local de Capacitor): la
+  cámara de documentos de iOS (`VNDocumentCameraViewController`, la de Notas: detecta los
+  bordes, endereza y dispara sola), el selector de Fotos (`PHPicker`, hasta 30, en orden) con
+  recorte y enderezado de la hoja (`VNDetectDocumentSegmentationRequest` +
+  `VNDetectRectanglesRequest` + `CIPerspectiveCorrection`) y el reconocimiento de texto
+  (`VNRecognizeTextRequest`, español e inglés). Todo en el iPhone, sin conexión. En la web (y
+  en la PWA) se usa la cámara o las fotos del navegador, sin recorte ni texto reconocido. La
+  cámara de documentos no existe en el simulador, y allí la segmentación de Vision da franjas
+  sin sentido, así que solo se usa el detector de rectángulos.
 - Sin service worker (los archivos ya van dentro de la app).
 
 ```bash

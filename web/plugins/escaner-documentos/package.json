@@ -1,0 +1,11 @@
+{
+  "name": "escaner-documentos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mezquita PDF: escáner de documentos del iPhone (VisionKit) y reconocimiento de texto (Vision)",
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

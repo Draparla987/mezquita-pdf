@@ -336,15 +336,18 @@ export function pedirContrasena(o: {
 /* Capa de «trabajando…»                                                          */
 /* ------------------------------------------------------------------------------ */
 
-export function ocupado(texto: string): () => void {
+/** Muestra la capa y devuelve la función que la quita (con `.texto()` para cambiar el mensaje). */
+export function ocupado(texto: string): (() => void) & { texto: (t: string) => void } {
+  const etiqueta = el('span', {}, texto);
   const capa = el('div.ocupado', { role: 'alert', 'aria-busy': 'true' },
-    el('div.ocupado-caja', {}, el('div.giro', { 'aria-hidden': 'true' }), el('span', {}, texto)));
+    el('div.ocupado-caja', {}, el('div.giro', { 'aria-hidden': 'true' }), etiqueta));
   document.body.append(capa);
   requestAnimationFrame(() => capa.classList.add('visible'));
-  return () => {
+  const fin = () => {
     capa.classList.remove('visible');
     window.setTimeout(() => capa.remove(), 200);
   };
+  return Object.assign(fin, { texto: (t: string) => { etiqueta.textContent = t; } });
 }
 
 /** Espera a que el navegador pinte (para que se vea el indicador antes de un trabajo pesado). */

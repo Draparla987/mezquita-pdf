@@ -181,7 +181,7 @@ img { -webkit-user-drag: none; }
 .titulo-bienvenida { font-size: 32px; font-weight: 800; letter-spacing: -0.5px; margin: 16px 0 4px; }
 .subtitulo-bienvenida { color: var(--texto-suave); font-size: 16px; margin: 0 0 22px; text-wrap: balance; }
 .acciones-bienvenida { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.acciones-bienvenida .boton { min-width: 190px; }
+.acciones-bienvenida .boton { min-width: 238px; }
 .pista-arrastrar { color: var(--texto-suave); font-size: 12.5px; margin: 10px 0 0; }
 
 .tarjeta-instalar {
@@ -645,7 +645,36 @@ input[type="range"] { accent-color: var(--acento); }
 }
 .vacio-combinar strong { color: var(--texto); font-size: 15.5px; }
 .vacio-combinar span { font-size: 13.5px; }
-.anadir-combinar { width: 100%; margin-top: 12px; }
+.anadir-combinar { display: flex; gap: 8px; margin-top: 12px; }
+.anadir-combinar .boton { flex: 1; }
+
+/* Escanear documentos */
+.rejilla-escaneo {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px;
+}
+.pagina-escaneo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.marco-escaneo {
+  position: relative; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
+  border-radius: var(--radio); background: var(--lienzo); border: 1px solid var(--borde);
+}
+.marco-escaneo img {
+  max-width: 92%; max-height: 92%; object-fit: contain; display: block;
+  box-shadow: var(--sombra-pagina); background: #FFFFFF; transition: transform .2s ease;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.numero-escaneo {
+  position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 11px; display: grid; place-items: center;
+  background: var(--acento); color: #FFFFFF; font-size: 12px; font-weight: 700;
+}
+.acciones-escaneo { display: flex; justify-content: space-between; }
+.acciones-escaneo .boton-icono { width: 34px; height: 36px; }
+.acciones-escaneo .boton-icono:disabled { opacity: .3; }
+.anadir-escaneo { display: flex; gap: 8px; margin-top: 14px; }
+.anadir-escaneo .boton { flex: 1; }
+.resumen-escaneo { margin: 10px 2px 4px; color: var(--texto-suave); font-size: 13.5px; }
+.hoja-escaneo .formulario:empty { display: none; }
 .resumen-combinar { margin: 12px 2px 0; color: var(--texto-suave); font-size: 13.5px; min-height: 1em; }
 .opcion-grande {
   display: flex; align-items: center; gap: 14px; text-align: left; width: 100%;

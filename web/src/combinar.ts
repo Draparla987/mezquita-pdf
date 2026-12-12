@@ -3,6 +3,7 @@
  * dispositivo con pdf-lib. El resultado se abre como un documento más (y queda en Recientes).
  */
 import { PDFDocument } from 'pdf-lib';
+import { menuEscanear } from './escaneo';
 import { icono } from './iconos';
 import { NOMBRE_APP } from './tema';
 import { abrirHoja, campo, el, escapar, ocupado, pintar, tamLegible, toast } from './ui/componentes';
@@ -13,7 +14,7 @@ const LADO_MAX_IMAGEN = 2400; // px: suficiente para imprimir y sin agotar la me
 
 interface Parte {
   nombre: string;
-  tipo: 'pdf' | 'imagen' | 'abierto';
+  tipo: 'pdf' | 'imagen' | 'abierto' | 'escaneo';
   doc: PDFDocument;
   tam: number;
   paginas: number[] | null; // null = todas
@@ -141,14 +142,14 @@ const plural = (n: number, s: string) => `${n} ${n === 1 ? s : `${s}s`}`;
 export function hojaCombinar(inicial?: { nombre: string; bytes: () => Promise<Uint8Array> }): void {
   const partes: Parte[] = [];
   const lista = el('ol.lista-combinar', { 'aria-label': 'Documentos que se van a combinar' });
-  const vacio = el('div.vacio-combinar', { html: `${icono('combinar', 44)}<strong>Añade los documentos que quieres unir</strong><span>PDF o fotos (por ejemplo, el escaneo de un DNI).</span>` });
+  const vacio = el('div.vacio-combinar', { html: `${icono('combinar', 44)}<strong>Añade los documentos que quieres unir</strong><span>PDF, fotos o páginas que escanees ahora.</span>` });
   const resumen = el('p.resumen-combinar', { 'aria-live': 'polite' });
 
   const pintarLista = () => {
     lista.replaceChildren();
     vacio.hidden = partes.length > 0;
     partes.forEach((p, i) => {
-      const detalle = [{ pdf: 'PDF', imagen: 'Foto', abierto: 'Documento abierto' }[p.tipo], plural(p.doc.getPageCount(), 'página')];
+      const detalle = [{ pdf: 'PDF', imagen: 'Foto', abierto: 'Documento abierto', escaneo: 'Escaneo' }[p.tipo], plural(p.doc.getPageCount(), 'página')];
       if (p.tam) detalle.push(tamLegible(p.tam));
       const usadas = p.paginas ? `<span class="acento">Páginas ${escapar(p.rango)} (${p.paginas.length} de ${p.doc.getPageCount()})</span>` : 'Todas las páginas';
       const aviso = p.firmado ? ' · <span class="aviso">la firma digital no se conserva</span>' : '';
@@ -156,7 +157,7 @@ export function hojaCombinar(inicial?: { nombre: string; bytes: () => Promise<Ui
         el('span.orden-combinar', { 'aria-hidden': 'true' }, String(i + 1)),
         el('button.info-combinar', {
           type: 'button', title: 'Elegir qué páginas se incluyen',
-          html: `${icono(p.tipo === 'imagen' ? 'imagen' : 'pdf', 26, 'icono-pdf')}<span><strong>${escapar(p.nombre)}</strong>` +
+          html: `${icono(p.tipo === 'imagen' ? 'imagen' : p.tipo === 'escaneo' ? 'escaner' : 'pdf', 26, 'icono-pdf')}<span><strong>${escapar(p.nombre)}</strong>` +
             `<small>${detalle.join(' · ')}</small><small>${usadas}${aviso}</small></span>`,
           onclick: () => elegirPaginas(p),
         }),
@@ -243,6 +244,16 @@ export function hojaCombinar(inicial?: { nombre: string; bytes: () => Promise<Ui
     if (errores.length) toast(`No se ha podido añadir ${errores.join('; ')}.`, { tipo: 'error', segundos: 6 });
   };
 
+  const escanear = (ancla: HTMLElement) => menuEscanear(ancla, {
+    titulo: 'Escanear para combinar',
+    textoBoton: 'Añadir a la lista',
+    iconoBoton: 'mas2',
+    alTerminar: async (r) => {
+      partes.push({ nombre: r.nombre, tipo: 'escaneo', doc: await cargarPdf(r.pdf), tam: r.pdf.length, paginas: null, rango: '', firmado: false });
+      pintarLista();
+    },
+  });
+
   const combinar = async () => {
     if (partes.length < 2) return false;
     const fin = ocupado('Combinando…');
@@ -268,7 +279,10 @@ export function hojaCombinar(inicial?: { nombre: string; bytes: () => Promise<Ui
     contenido: [
       vacio,
       lista,
-      el('button.boton.secundario.anadir-combinar', { type: 'button', html: `${icono('mas2', 20)}<span>Añadir archivos</span>`, onclick: () => void anadir() }),
+      el('div.anadir-combinar', {},
+        el('button.boton.secundario', { type: 'button', html: `${icono('mas2', 20)}<span>Añadir archivos</span>`, onclick: () => void anadir() }),
+        el('button.boton.secundario', { type: 'button', html: `${icono('escaner', 20)}<span>Escanear</span>`, onclick: (e: Event) => escanear(e.currentTarget as HTMLElement) }),
+      ),
       resumen,
     ],
     botones: [

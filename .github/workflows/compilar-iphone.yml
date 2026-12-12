@@ -40,6 +40,12 @@ jobs:
           PYTHON: python
         run: npm run prueba:firma
 
+      - name: Prueba del PDF de los escaneos (texto reconocido en su sitio)
+        working-directory: web
+        env:
+          PYTHON: python
+        run: npm run prueba:escaneo
+
       - name: Compilar la app de iPhone para el simulador
         working-directory: web
         run: |

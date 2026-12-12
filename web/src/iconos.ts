@@ -45,6 +45,10 @@ const RUTAS = {
   imagen: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-5 4 4 2.5-2.5 4.5 4.5"/>',
   flechaArriba: '<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>',
   flechaAbajo: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
+  escaner: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/><path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/><path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M3 12h18"/><path d="M8 8h8M8 16h5" opacity=".55"/>',
+  camara: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.4-2h5.6l1.4 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/>',
+  izquierda: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  derecha: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
 } as const;
 
 export type NombreIcono = keyof typeof RUTAS;

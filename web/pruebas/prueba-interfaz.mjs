@@ -6,7 +6,8 @@
  * Recorre: bienvenida → abrir PDF → anotar (resaltar, dibujar, rectángulo, texto) →
  * deshacer/rehacer → firma manuscrita (dibujada y colocada) → importar certificado →
  * firma digital con sello visible → descarga del PDF firmado; documento de 100 páginas
- * (renderizado perezoso); PDF con contraseña; y funcionamiento sin conexión (service worker).
+ * (renderizado perezoso); PDF con contraseña; escanear (con fotos: revisar, girar, ordenar,
+ * quitar, crear el PDF y añadir páginas a un documento); y funcionamiento sin conexión.
  *
  * Requisitos: `npm run build` hecho, `npx playwright-core install webkit` y Chrome instalado.
  * Uso: npm run prueba:interfaz
@@ -27,6 +28,8 @@ const EJEMPLO = join(raizEscritorio, 'ejemplos/ejemplo.pdf');
 const P12 = join(raizEscritorio, 'ejemplos/certificado_prueba.p12');
 const CIEN = join(salida, 'cien_paginas.pdf');
 const PROTEGIDO = join(salida, 'protegido.pdf');
+const FOTO1 = join(salida, 'escaneo-1.jpg');
+const FOTO2 = join(salida, 'escaneo-2.jpg');
 const PUERTO = 4319;
 const URL_APP = `http://127.0.0.1:${PUERTO}/`;
 
@@ -40,6 +43,11 @@ const ok = (c, m) => {
 if (!existsSync(PROTEGIDO)) {
   execFileSync(join(raizEscritorio, '.venv/bin/python'), ['-c',
     `import pymupdf; d=pymupdf.open(${JSON.stringify(EJEMPLO)}); d.save(${JSON.stringify(PROTEGIDO)}, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw='1234', owner_pw='propietario-1234')`]);
+}
+// «Fotos» de dos páginas para la prueba de escanear (las crea también la prueba de escaneo).
+if (!existsSync(FOTO1) || !existsSync(FOTO2)) {
+  execFileSync(join(raizEscritorio, '.venv/bin/python'), ['-c',
+    `import pymupdf; d=pymupdf.open(${JSON.stringify(EJEMPLO)})\nfor i in range(2): d[i].get_pixmap(dpi=150).save(${JSON.stringify(salida)} + f"/escaneo-{i + 1}.jpg", jpg_quality=82)`]);
 }
 if (!existsSync(CIEN)) {
   console.log('Falta cien_paginas.pdf: ejecuta antes «npm run prueba:firma».');
@@ -366,6 +374,99 @@ async function pruebaSinConexion(navegador) {
   await ctx.close();
 }
 
+async function pruebaEscaneo(nombre, navegador, opcionesContexto) {
+  console.log(`\n▶ Escanear documentos (${nombre})`);
+  const movil = !!opcionesContexto.isMobile;
+  const ctx = await navegador.newContext(opcionesContexto);
+  const p = await ctx.newPage();
+  const errores = [];
+  p.on('pageerror', (e) => errores.push(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error' && !/service ?worker|sw\.js/i.test(m.text())) errores.push(m.text()); });
+  await p.goto(URL_APP);
+  await p.getByRole('button', { name: 'Escanear documento' }).waitFor();
+  await p.waitForTimeout(1600); // el módulo del escáner se carga en segundo plano
+
+  const elegirFotos = async (abrir, rutas) => {
+    const eleccion = p.waitForEvent('filechooser');
+    await abrir();
+    // En el móvil se pregunta «Con la cámara» o «Desde Fotos»; en el ordenador va directo a las fotos.
+    if (movil) await p.getByRole('menuitem', { name: /Desde Fotos/ }).click();
+    const selector = await eleccion;
+    ok(selector.isMultiple(), 'desde Fotos se pueden elegir varias a la vez');
+    await selector.setFiles(rutas);
+  };
+  const paginas = () => p.locator('.pagina-escaneo').count();
+
+  await elegirFotos(() => p.getByRole('button', { name: 'Escanear documento' }).click(), [FOTO1, FOTO2]);
+  await p.locator('.pagina-escaneo').nth(1).waitFor();
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: join(capturas, `${nombre}-escaneo-revision.png`) });
+  ok((await paginas()) === 2, 'la revisión muestra las dos páginas');
+  ok(await p.getByRole('button', { name: 'Mover antes (página 1)' }).isDisabled(), 'la primera página no se puede mover antes');
+
+  await p.getByRole('button', { name: 'Girar (página 1)' }).click();
+  ok(/rotate\(90deg\)/.test(await p.locator('.pagina-escaneo img').first().getAttribute('style')), 'girar gira la miniatura');
+  await p.getByRole('button', { name: 'Mover después (página 1)' }).click();
+  ok(/rotate\(90deg\)/.test(await p.locator('.pagina-escaneo img').nth(1).getAttribute('style')), 'la página girada pasa a ser la segunda');
+
+  const eleccion = p.waitForEvent('filechooser');
+  await p.locator('.anadir-escaneo').getByRole('button', { name: 'Desde Fotos' }).click();
+  await (await eleccion).setFiles([FOTO1]);
+  await p.locator('.pagina-escaneo').nth(2).waitFor();
+  ok((await paginas()) === 3, '«Desde Fotos» añade más páginas a la revisión');
+  await p.getByRole('button', { name: 'Quitar (página 3)' }).click();
+  ok((await paginas()) === 2, 'quitar una página');
+
+  await p.getByRole('textbox', { name: 'Nombre del documento' }).fill('Contrato escaneado');
+  await p.getByRole('button', { name: 'Crear PDF' }).click();
+  await esperarLienzo(p, 1);
+  await p.waitForTimeout(600);
+  ok((await p.locator('.nombre-doc').textContent()) === 'Contrato escaneado.pdf', 'se abre el PDF con el nombre elegido');
+  ok((await infoDoc(p)).startsWith('2 páginas'), `el PDF tiene 2 páginas («${await infoDoc(p)}»)`);
+  const c1 = await cajaPagina(p, 0);
+  const c2 = await cajaPagina(p, 1);
+  ok(c1.height > c1.width && c2.width > c2.height, 'la primera página va vertical y la girada, apaisada');
+  await p.screenshot({ path: join(capturas, `${nombre}-escaneo-pdf.png`) });
+
+  // Añadir páginas escaneadas al documento abierto, al principio
+  await elegirFotos(async () => {
+    await p.getByRole('button', { name: 'Más opciones' }).click();
+    await p.getByRole('menuitem', { name: /Añadir páginas escaneadas/ }).click();
+  }, [FOTO2]);
+  await p.locator('.pagina-escaneo').first().waitFor();
+  ok(await p.getByRole('radio', { name: 'Al final' }).getAttribute('aria-checked') === 'true', 'por defecto se añaden al final');
+  ok(await p.getByRole('textbox', { name: 'Nombre del documento' }).count() === 0, 'al añadir a un documento no se pide nombre');
+  await p.getByRole('radio', { name: 'Al principio' }).click();
+  await p.screenshot({ path: join(capturas, `${nombre}-escaneo-anadir.png`) });
+  await p.getByRole('button', { name: 'Añadir al documento' }).click();
+  await p.waitForFunction(() => document.querySelector('.info-doc')?.textContent?.startsWith('3 páginas'), null, { timeout: 15000 })
+    .then(() => ok(true, 'se añade la página: el documento pasa a tener 3'), () => ok(false, 'se añade la página: el documento pasa a tener 3'));
+  ok((await p.locator('.texto-pagina').textContent()) === '1 / 3', 'se muestra la página añadida (la primera)');
+  const primera = await cajaPagina(p, 0);
+  ok(primera.height > primera.width, 'la página nueva está al principio');
+
+  // Descartar pide confirmación
+  await elegirFotos(async () => {
+    await p.getByRole('button', { name: 'Más opciones' }).click();
+    await p.getByRole('menuitem', { name: /Añadir páginas escaneadas/ }).click();
+  }, [FOTO1]);
+  await p.locator('.pagina-escaneo').first().waitFor();
+  await p.getByRole('button', { name: 'Descartar' }).click();
+  await p.locator('.hoja').filter({ hasText: 'Se perderá la página escaneada' }).getByRole('button', { name: 'Descartar' }).click();
+  await p.waitForTimeout(500);
+  ok((await p.locator('.pagina-escaneo').count()) === 0 && (await infoDoc(p)).startsWith('3 páginas'), 'descartar no toca el documento');
+
+  // Queda en Recientes
+  await p.getByRole('button', { name: 'Volver al inicio' }).click();
+  await p.locator('.abrir-reciente', { hasText: 'Contrato escaneado.pdf' }).waitFor({ timeout: 5000 })
+    .then(() => ok(true, 'el escaneo queda en Recientes'), async () => {
+      await p.screenshot({ path: join(capturas, `${nombre}-escaneo-recientes.png`) });
+      ok(false, `el escaneo queda en Recientes («${(await p.locator('body').innerText()).slice(0, 300).replace(/\s+/g, ' ')}»)`);
+    });
+  ok(errores.length === 0, `sin errores de JavaScript (${errores.join(' | ') || 'ninguno'})`);
+  await ctx.close();
+}
+
 async function pruebaPellizco(navegador) {
   console.log('\n▶ Pellizco con dos dedos (eventos táctiles reales vía CDP, Chrome móvil)');
   const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
@@ -398,9 +499,14 @@ try {
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
   }, true);
+  await pruebaEscaneo('iphone-webkit', wk, {
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  });
   await wk.close();
   const ch = await chromium.launch({ channel: 'chrome' });
   await recorrido('escritorio-chrome', ch, { viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 }, false);
+  await pruebaEscaneo('escritorio-chrome', ch, { viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
   await pruebaPellizco(ch);
   await pruebaSinConexion(ch);
   await ch.close();

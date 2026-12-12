@@ -12,7 +12,7 @@ import { Share } from '@capacitor/share';
 
 export const esNativo = Capacitor.isNativePlatform();
 
-function aBase64(bytes: Uint8Array): string {
+export function aBase64(bytes: Uint8Array): string {
   let binario = '';
   const trozo = 0x8000;
   for (let i = 0; i < bytes.length; i += trozo) {

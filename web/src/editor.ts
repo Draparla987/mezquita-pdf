@@ -10,13 +10,16 @@ import { flujoFirmaDigital, hojaCertificados, hojaFirmasDocumento } from './firm
 import { icono, type NombreIcono } from './iconos';
 import { type Anotacion, type AnotTexto, nuevoId } from './modelo';
 import { elegirFirma } from './pad-firma';
+import { menuEscanear } from './escaneo';
+import { insertarPaginas } from './pdf/escaneo-pdf';
+import { aHex, sha256 } from './pdf/util';
 import { EdicionTexto } from './texto-en-linea';
 import { aplicarAnotaciones } from './pdf/anotaciones-pdf';
 import { compartirBytes, descargar } from './compartir';
 import { type EstadoFirma, pareceFirmado, verificarFirmas } from './pdf/verificar';
 import { COLORES_RESALTADO, COLORES_TRAZO } from './tema';
 import {
-  abrirHoja, abrirMenu, el, escapar, esMovil, ocupado, pedirContrasena, pintar, toast,
+  abrirHoja, abrirMenu, confirmar, el, escapar, esMovil, ocupado, pedirContrasena, pintar, toast,
 } from './ui/componentes';
 import { ErrorContrasena, Visor } from './visor';
 
@@ -204,7 +207,7 @@ export class Editor {
   /* Documento                                                                 */
   /* ------------------------------------------------------------------------ */
 
-  async abrir(d: DocumentoParaAbrir): Promise<boolean> {
+  async abrir(d: DocumentoParaAbrir, silencioso = false): Promise<boolean> {
     this.id = d.id;
     this.nombre = d.nombre;
     this.bytes = d.bytes;
@@ -250,7 +253,7 @@ export class Editor {
     this.setHerramienta('mano');
     this.actualizarInfo();
     this.actualizarBotones();
-    if (d.anotaciones?.length) toast(`Se han recuperado ${d.anotaciones.length} anotación(es) sin compartir.`);
+    if (d.anotaciones?.length && !silencioso) toast(`Se han recuperado ${d.anotaciones.length} anotación(es) sin compartir.`);
     if (this.cifrado) toast('Documento protegido: puedes verlo, pero no modificarlo ni firmarlo.', { segundos: 5 });
     void this.comprobarFirmas();
     return true;
@@ -300,6 +303,63 @@ export class Editor {
     this.visor.irAPagina(pagina);
     this.visor.raiz.scrollLeft = scroll.x;
     this.visor.raiz.scrollTop = scroll.y;
+  }
+
+  /**
+   * Añade páginas (un escaneo) en `posicion`. Las anotaciones pendientes se conservan y se
+   * desplazan con sus páginas. Si el documento está firmado, se crea una copia sin las firmas
+   * (añadir páginas las invalidaría) y el original queda tal cual en Recientes.
+   */
+  async anadirPaginas(pdf: Uint8Array, posicion: number, cuantas: number): Promise<boolean> {
+    this.terminarTexto();
+    if (this.cifrado) {
+      toast('Documento protegido: no se le pueden añadir páginas.', { tipo: 'error', segundos: 5 });
+      return false;
+    }
+    const firmado = this.firmas.length > 0;
+    if (firmado && !(await confirmar('Documento firmado',
+      'Si le añades páginas, sus firmas digitales dejarían de ser válidas. Se creará una copia con las páginas nuevas y sin las firmas; el documento firmado queda tal cual en Recientes.',
+      'Crear la copia'))) return false;
+    const fin = ocupado('Añadiendo las páginas…');
+    try {
+      await pintar();
+      const bytes = await insertarPaginas(this.bytes, pdf, posicion, { sinFirmas: firmado });
+      const anotaciones = this.anotaciones.map((a) => (a.pagina >= posicion ? { ...a, pagina: a.pagina + cuantas } : a));
+      const id = firmado ? nuevoId() : this.id;
+      const nombre = firmado ? `${this.nombreArchivo().replace(/\.pdf$/i, '')} (con escaneo).pdf` : this.nombre;
+      const huella = aHex((await sha256(bytes)).subarray(0, 16));
+      try {
+        await almacen.guardarDocumento({ id, nombre, tam: bytes.length, fecha: Date.now(), huella, anotaciones }, bytes);
+      } catch {
+        toast('No hay espacio para guardarlo en Recientes, pero puedes seguir trabajando con él.', { segundos: 4 });
+      }
+      const zoom = this.visor.zoom;
+      if (!(await this.abrir({ id, nombre, bytes, anotaciones }, true))) return false;
+      this.visor.setZoom(zoom);
+      this.visor.irAPagina(Math.min(posicion, this.visor.total - 1));
+      toast(cuantas === 1 ? 'Se ha añadido 1 página.' : `Se han añadido ${cuantas} páginas.`, { tipo: 'exito' });
+      return true;
+    } catch (e) {
+      console.error(e);
+      toast('No se han podido añadir las páginas a este PDF. Puedes escanearlas como un documento aparte y combinarlos.', { tipo: 'error', segundos: 7 });
+      return false;
+    } finally {
+      fin();
+    }
+  }
+
+  private escanearPaginas(ancla: HTMLElement): void {
+    if (this.cifrado) {
+      toast('Documento protegido: no se le pueden añadir páginas.', { tipo: 'error', segundos: 5 });
+      return;
+    }
+    menuEscanear(ancla, {
+      titulo: 'Añadir páginas escaneadas',
+      textoBoton: 'Añadir al documento',
+      iconoBoton: 'mas2',
+      documento: { total: this.visor.total, actual: this.visor.pagina },
+      alTerminar: (r) => this.anadirPaginas(r.pdf, r.posicion, r.paginas),
+    });
   }
 
   nombreArchivo(): string {
@@ -743,6 +803,7 @@ export class Editor {
     abrirMenu(ancla, 'Más opciones', [
       { texto: 'Guardar en Archivos', icono: 'descargar', detalle: 'Descarga una copia del PDF', accion: () => void this.guardarEnArchivos() },
       { texto: 'Compartir…', icono: 'compartir', accion: () => void this.compartir() },
+      { texto: 'Añadir páginas escaneadas…', icono: 'escaner', detalle: this.cifrado ? 'No se puede: el documento está protegido' : 'Con la cámara o desde Fotos', deshabilitado: this.cifrado, accion: () => this.escanearPaginas(ancla) },
       { texto: 'Combinar con otros PDF…', icono: 'combinar', detalle: 'Crea un documento nuevo con este y otros', accion: () => void import('./combinar').then((m) => m.hojaCombinar({ nombre: this.nombreArchivo(), bytes: () => this.bytesParaGuardar() })) },
       { texto: 'Mis firmas', icono: 'firma', accion: () => void elegirFirma().then((f) => { if (f) { this.firmaActual = f; void almacen.fijarAjuste('firmaActual', f.id); this.setHerramienta('firma'); } }) },
       { texto: 'Mis certificados', icono: 'certificado', accion: () => void hojaCertificados() },

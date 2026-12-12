@@ -42,8 +42,9 @@ except Exception:
     sys.exit()
 for x in d.get("result", {}).get("devices", []):
     hw, c = x.get("hardwareProperties", {}), x.get("connectionProperties", {})
-    # Xcode 27 ya no marca los dispositivos reales como «physical»: basta con que no sea un simulador
-    if hw.get("reality") != "simulated" and hw.get("platform") == "iOS" and c.get("pairingState") == "paired":
+    # Xcode 27 ya no marca los dispositivos reales como «physical»: basta con que no sea un simulador.
+    # Solo el iPhone: un iPad también es «iOS» y puede salir antes en la lista.
+    if hw.get("reality") != "simulated" and hw.get("deviceType") == "iPhone" and c.get("pairingState") == "paired":
         print(hw.get("udid", "")); break
 PY
 )"
@@ -62,7 +63,8 @@ fi
 
 echo "🔨 Compilando y firmando (renueva el permiso de 7 días)…"
 LOG_COMPILACION="$DATOS/compilacion_iphone.log"
-{ [ -d node_modules ] || npm ci --silent; } && npm run build --silent >/dev/null && npx cap sync ios >/dev/null \
+# npm ci si faltan dependencias o han cambiado (p. ej., el plugin del escáner, plugins/escaner-documentos)
+{ [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --silent; } && npm run build --silent >/dev/null && npx cap sync ios >/dev/null \
   && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
        -destination "generic/platform=iOS" -derivedDataPath ios/App/build_dispositivo \
        -allowProvisioningUpdates -quiet >"$LOG_COMPILACION" 2>&1 || {

@@ -1,7 +1,7 @@
 {
   "name": "mezquita-pdf-web",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "description": "Mezquita PDF: visor, editor y firmador de PDF como aplicación web instalable (PWA)",
   "scripts": {
@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "iconos": "sh scripts/generar_iconos.sh",
     "prueba:firma": "tsx pruebas/prueba-firma.ts",
-    "prueba:interfaz": "node pruebas/prueba-interfaz.mjs"
+    "prueba:interfaz": "node pruebas/prueba-interfaz.mjs",
+    "prueba:escaneo": "tsx pruebas/prueba-escaneo.ts"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
@@ -22,6 +23,7 @@
     "@fontsource/allura": "^5.3.0",
     "@fontsource/dancing-script": "^5.3.0",
     "@fontsource/great-vibes": "^5.3.0",
+    "escaner-documentos": "file:plugins/escaner-documentos",
     "node-forge": "^1.4.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.4.299"
